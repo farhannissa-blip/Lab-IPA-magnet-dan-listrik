@@ -1,0 +1,6 @@
+{
+  "name": "Lab IPA 3D Kelas 5",
+  "description": "Simulasi laboratorium 3D interaktif IPA Kelas 5 SD: Lab Medan Magnet (Sifat & Garis Medan) dan Perakit Rangkaian Listrik (Seri & Paralel).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
