@@ -88,10 +88,19 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const smallScreen = Math.min(window.innerWidth, window.innerHeight) < 768;
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  return coarse || smallScreen || mobileUA;
+}
+
 export class LabSceneController {
   private container: HTMLElement;
   private callbacks: LabSceneCallbacks;
   private isSoftwareGl: boolean;
+  private isMobile: boolean;
 
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
@@ -179,29 +188,33 @@ export class LabSceneController {
   private pointerDownClient = { x: 0, y: 0 };
   private lastHoverRaycast = 0;
 
-  // Loop lifecycle
+  // Loop lifecycle & smart idle sleep for mobile battery/CPU savings
   private frameId = 0;
   private disposed = false;
   private lastTimestamp = 0;
+  private lastRenderTime = 0;
   private elapsed = 0;
+  private activeWakeTimer = 2.0;
 
   constructor(container: HTMLElement, callbacks: LabSceneCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.isMobile = detectMobileDevice();
+    const lowPowerGpu = this.isSoftwareGl || this.isMobile;
 
-    // 1. Renderer setup following Three.js skill PBR + Software-WebGL Guard standards
+    // 1. Renderer setup following Three.js skill PBR + Mobile/Software-WebGL Guard standards
     this.renderer = new THREE.WebGLRenderer({
-      antialias: !this.isSoftwareGl,
+      antialias: !lowPowerGpu,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5),
+      lowPowerGpu ? 1 : Math.min(window.devicePixelRatio, 1.4),
     );
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.enabled = !lowPowerGpu;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
@@ -234,6 +247,10 @@ export class LabSceneController {
     this.controls.minPolarAngle = 0.16;
     this.controls.addEventListener('start', () => {
       this.camTransitionActive = false;
+      this.wakeRender(1.2);
+    });
+    this.controls.addEventListener('change', () => {
+      this.wakeRender(0.6);
     });
 
     // 4. Cozy Indoor Science Laboratory Lighting Rig (warm pendant lamps + soft cool indoor fill)
@@ -242,17 +259,19 @@ export class LabSceneController {
 
     const keyLight = new THREE.DirectionalLight(0xffe7c2, 1.48);
     keyLight.position.set(4.5, 10.5, 5.2);
-    keyLight.castShadow = !this.isSoftwareGl;
-    keyLight.shadow.mapSize.set(512, 512);
-    keyLight.shadow.camera.near = 2;
-    keyLight.shadow.camera.far = 26;
-    const d = 8.5;
-    keyLight.shadow.camera.left = -d;
-    keyLight.shadow.camera.right = d;
-    keyLight.shadow.camera.top = d;
-    keyLight.shadow.camera.bottom = -d;
-    keyLight.shadow.bias = -0.0005;
-    keyLight.shadow.normalBias = 0.02;
+    keyLight.castShadow = !lowPowerGpu;
+    if (!lowPowerGpu) {
+      keyLight.shadow.mapSize.set(512, 512);
+      keyLight.shadow.camera.near = 2;
+      keyLight.shadow.camera.far = 26;
+      const d = 8.5;
+      keyLight.shadow.camera.left = -d;
+      keyLight.shadow.camera.right = d;
+      keyLight.shadow.camera.top = d;
+      keyLight.shadow.camera.bottom = -d;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+    }
     this.scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(0x7fb5e8, 0.45);
@@ -260,7 +279,7 @@ export class LabSceneController {
     this.scene.add(rimLight);
 
     // 5. Procedural textures, indoor lab room architecture & shared workbench
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = lowPowerGpu ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     this.textures = createProceduralTextures(maxAniso);
 
     const labRoom = createIndoorLabRoom(maxAniso);
@@ -303,14 +322,14 @@ export class LabSceneController {
     };
     this.syncMagnetTransforms();
 
-    this.filings = createIronFilingsSystem();
+    this.filings = createIronFilingsSystem(lowPowerGpu);
     this.filings.mesh.position.y = 0.055;
     this.magnetTopicGroup.add(this.filings.mesh);
 
-    this.fieldLines = createFieldLinesSystem(14, 28);
+    this.fieldLines = createFieldLinesSystem(lowPowerGpu ? 10 : 14, lowPowerGpu ? 20 : 28);
     this.magnetTopicGroup.add(this.fieldLines.group);
 
-    this.compass = createLabCompass(this.textures, this.isSoftwareGl);
+    this.compass = createLabCompass(this.textures, lowPowerGpu);
     this.compass.group.position.set(0, 0.032, -2.55);
     this.magnetTopicGroup.add(this.compass.group);
 
@@ -326,7 +345,7 @@ export class LabSceneController {
     this.circuitTopicGroup.visible = false;
     this.scene.add(this.circuitTopicGroup);
 
-    this.circuitBoard = createCircuitProjectBoard(this.textures, this.isSoftwareGl);
+    this.circuitBoard = createCircuitProjectBoard(this.textures, lowPowerGpu);
     this.circuitTopicGroup.add(this.circuitBoard.root);
 
     this.recomputeCircuitLogic(false);
@@ -364,6 +383,12 @@ export class LabSceneController {
     this.setCameraPreset('default');
   }
 
+  private wakeRender(durationSec = 1.2): void {
+    if (this.activeWakeTimer < durationSec) {
+      this.activeWakeTimer = durationSec;
+    }
+  }
+
   private getViewportPullbackScale(): number {
     const aspect = this.camera.aspect || 1.6;
     return aspect < 1.15 ? Math.min(1.42, 1.16 / Math.max(0.58, aspect)) : 1;
@@ -378,6 +403,7 @@ export class LabSceneController {
     lookZ: number,
   ): void {
     this.camTransitionActive = true;
+    this.wakeRender(1.8);
     const scale = this.getViewportPullbackScale();
     this.camTargetLook.set(lookX, lookY, lookZ);
     this.camTargetPos.set(
@@ -410,6 +436,7 @@ export class LabSceneController {
   // --- Topic A Controls ---
 
   public flipMagnet(id: 'A' | 'B'): void {
+    this.wakeRender(1.4);
     const body = id === 'A' ? this.magA : this.magB;
     if (id === 'A') {
       this.magnetState.magnetAFlipped = !this.magnetState.magnetAFlipped;
@@ -425,6 +452,7 @@ export class LabSceneController {
   }
 
   public applyMagnetPreset(mode: 'attract' | 'repel-uu' | 'repel-ss'): void {
+    this.wakeRender(2.0);
     this.draggingMagnet = null;
     this.controls.enabled = true;
     this.wasSnapped = false;
@@ -466,6 +494,7 @@ export class LabSceneController {
   }
 
   public resetMagnets(): void {
+    this.wakeRender(1.5);
     this.draggingMagnet = null;
     this.controls.enabled = true;
     this.wasSnapped = false;
@@ -486,6 +515,7 @@ export class LabSceneController {
   }
 
   public setMagnetVisualOptions(opts: Partial<Pick<MagnetLabState, 'showFilings' | 'showFieldLines' | 'showCompass'>>): void {
+    this.wakeRender(1.2);
     if (opts.showFilings !== undefined) {
       this.magnetState.showFilings = opts.showFilings;
       this.filings.mesh.visible = opts.showFilings;
@@ -505,6 +535,7 @@ export class LabSceneController {
 
   public setMagnetSubMode(subMode: MagnetSubMode): void {
     if (this.magnetState.subMode === subMode) return;
+    this.wakeRender(1.5);
     this.magnetState.subMode = subMode;
     this.draggingMagnet = null;
     this.controls.enabled = true;
@@ -529,6 +560,7 @@ export class LabSceneController {
   }
 
   public testMaterialItem(id: TestMaterialId): void {
+    this.wakeRender(2.2);
     if (this.activeTopic !== 'magnet') this.setTopic('magnet');
     if (this.magnetState.subMode !== 'materials') {
       this.setMagnetSubMode('materials');
@@ -549,6 +581,7 @@ export class LabSceneController {
   }
 
   public resetMaterialItems(): void {
+    this.wakeRender(1.2);
     this.resetMaterialItemsInternal();
     labAudio.playComponentPop(false);
     this.callbacks.onMagnetStateChange({ ...this.magnetState });
@@ -676,6 +709,7 @@ export class LabSceneController {
   }
 
   public setShowElectrons(show: boolean): void {
+    this.wakeRender(1.2);
     this.circuitState.showElectrons = show;
     this.callbacks.onCircuitStateChange({ ...this.circuitState });
   }
@@ -684,6 +718,7 @@ export class LabSceneController {
    * Executes the opening state of a choreographed 3D demonstration step synced to the voice-over WAV clip.
    */
   public applyNarrationStep(topic: LabTopic, stepIndex: number): void {
+    this.wakeRender(2.5);
     this.setTopic(topic);
     this.demoSlideTargetA = null;
     this.demoSlideTargetAZ = null;
@@ -791,6 +826,7 @@ export class LabSceneController {
    * Triggers mid-clip dramatic 3D action synchronized to the exact second in the voice-over WAV.
    */
   public triggerNarrationSubAction(topic: LabTopic, stepIndex: number): void {
+    this.wakeRender(3.0);
     if (topic === 'magnet') {
       if (stepIndex === 1) {
         // Glide Magnet A close to Magnet B so U <-> S snaps together!
@@ -827,6 +863,7 @@ export class LabSceneController {
   // ==================== INTERNAL CIRCUIT LOGIC ====================
 
   private recomputeCircuitLogic(emit: boolean): void {
+    this.wakeRender(1.5);
     const s = this.circuitState;
     const prevFlow = s.currentFlowing;
     const hasPower = s.batteryInstalled && s.switchInstalled && s.switchClosed && s.wiresInstalled;
@@ -1528,6 +1565,7 @@ export class LabSceneController {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
+    this.wakeRender(1.5);
     this.pointerDownClient.x = e.clientX;
     this.pointerDownClient.y = e.clientY;
     this.updatePointerNDC(e);
@@ -1552,10 +1590,10 @@ export class LabSceneController {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    this.updatePointerNDC(e);
-    this.raycaster.setFromCamera(this.pointerNDC, this.camera);
-
     if (this.activeTopic === 'magnet' && this.draggingMagnet) {
+      this.wakeRender(0.8);
+      this.updatePointerNDC(e);
+      this.raycaster.setFromCamera(this.pointerNDC, this.camera);
       if (this.raycaster.ray.intersectPlane(_dragPlane, _rayPoint)) {
         this.draggingMagnet.x = THREE.MathUtils.clamp(_rayPoint.x + this.dragOffsetX, -4.2, 4.2);
         this.draggingMagnet.z = THREE.MathUtils.clamp(_rayPoint.z + this.dragOffsetZ, -2.65, 2.65);
@@ -1563,12 +1601,19 @@ export class LabSceneController {
       return;
     }
 
-    // Throttle hover raycasts (~20Hz) for zero frame drops
+    // Skip hover cursor raycasting entirely on mobile/touch devices
+    if (this.isMobile) return;
+
+    // Throttle hover raycasts (~20Hz) for zero frame drops on desktop
     const now = performance.now();
     if (now - this.lastHoverRaycast < 48) return;
     this.lastHoverRaycast = now;
 
+    this.updatePointerNDC(e);
+    this.raycaster.setFromCamera(this.pointerNDC, this.camera);
     const hits = this.raycaster.intersectObjects(this.getInteractables(), false);
+    const prevHoverA = this.magA.hovered;
+    const prevHoverB = this.magB.hovered;
     this.magA.hovered = false;
     this.magB.hovered = false;
 
@@ -1577,6 +1622,9 @@ export class LabSceneController {
       if (ud.interactableType === 'magnet') {
         if (ud.magnetId === 'A') this.magA.hovered = true;
         if (ud.magnetId === 'B') this.magB.hovered = true;
+        if (prevHoverA !== this.magA.hovered || prevHoverB !== this.magB.hovered) {
+          this.wakeRender(0.5);
+        }
         this.renderer.domElement.style.cursor = 'grab';
         return;
       }
@@ -1586,11 +1634,13 @@ export class LabSceneController {
       }
       this.renderer.domElement.style.cursor = 'pointer';
     } else {
+      if (prevHoverA || prevHoverB) this.wakeRender(0.5);
       this.renderer.domElement.style.cursor = 'default';
     }
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    this.wakeRender(1.2);
     if (this.draggingMagnet) {
       this.draggingMagnet = null;
       this.controls.enabled = true;
@@ -1638,6 +1688,7 @@ export class LabSceneController {
   };
 
   private onResize = (): void => {
+    this.wakeRender(1.0);
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.camera.aspect = w / h;
@@ -1687,11 +1738,58 @@ export class LabSceneController {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTimestamp) / 1000));
     this.lastTimestamp = now;
-    this.elapsed += dt;
+
+    // Check whether any continuous animation or user interaction is currently active
+    const magnetBusy =
+      this.activeTopic === 'magnet' &&
+      (this.draggingMagnet !== null ||
+        this.demoSlideTargetA !== null ||
+        this.demoSlideTargetAZ !== null ||
+        this.filingsSettleTimer > 0 ||
+        Math.abs(this.magA.vx) > 0.004 ||
+        Math.abs(this.magA.vz) > 0.004 ||
+        Math.abs(this.magB.vx) > 0.004 ||
+        Math.abs(this.magB.vz) > 0.004);
+
+    const circuitBusy =
+      this.activeTopic === 'circuit' &&
+      this.circuitState.currentFlowing &&
+      this.circuitState.showElectrons &&
+      this.circuitState.wiresInstalled;
+
+    if (this.camTransitionActive || magnetBusy || circuitBusy) {
+      this.wakeRender(0.35);
+    }
+
+    // Smart Idle Sleep: when scene is stationary, skip GPU render & physics completely (0% mobile battery drain!)
+    if (this.activeWakeTimer <= 0 && !document.hidden) {
+      if (this.isSoftwareGl) {
+        this.frameId = window.setTimeout(this.tick, 90);
+      } else {
+        this.frameId = requestAnimationFrame(this.tick);
+      }
+      return;
+    }
+
+    // On mobile phones, pace non-drag continuous background animations at ~36 FPS to keep phone cool & responsive
+    if (
+      this.isMobile &&
+      !this.draggingMagnet &&
+      !this.camTransitionActive &&
+      now - this.lastRenderTime < 26
+    ) {
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
+
+    const renderDt = Math.min(0.06, Math.max(dt, (now - (this.lastRenderTime || now - 16)) / 1000));
+    this.lastRenderTime = now;
+    this.elapsed += renderDt;
+    this.activeWakeTimer = Math.max(0, this.activeWakeTimer - renderDt);
 
     // Smooth damped camera preset transitions
     if (this.camTransitionActive) {
-      const k = 1 - Math.exp(-6.5 * dt);
+      const k = 1 - Math.exp(-6.5 * renderDt);
       this.camera.position.lerp(this.camTargetPos, k);
       this.controls.target.lerp(this.camTargetLook, k);
       if (
@@ -1705,23 +1803,23 @@ export class LabSceneController {
 
     if (this.activeTopic === 'magnet') {
       if (this.magnetState.subMode === 'materials') {
-        this.stepMaterialTestPhysics(dt);
+        this.stepMaterialTestPhysics(renderDt);
       } else {
-        this.stepMagnetPhysics(dt);
+        this.stepMagnetPhysics(renderDt);
         const sig = `${this.magA.x.toFixed(3)},${this.magA.z.toFixed(3)},${this.magA.rotY.toFixed(3)},${this.magB.x.toFixed(3)},${this.magB.z.toFixed(3)},${this.magB.rotY.toFixed(3)}`;
         const moved = sig !== this.lastMagSignature;
         if (moved) {
           this.lastMagSignature = sig;
-          this.filingsSettleTimer = 0.45;
+          this.filingsSettleTimer = 0.35;
           this.updateFieldLines();
         }
         if (this.filingsSettleTimer > 0) {
-          this.filingsSettleTimer = Math.max(0, this.filingsSettleTimer - dt);
-          this.updateIronFilings(dt);
+          this.filingsSettleTimer = Math.max(0, this.filingsSettleTimer - renderDt);
+          this.updateIronFilings(renderDt);
         }
       }
     } else {
-      this.stepCircuitAnimations(dt);
+      this.stepCircuitAnimations(renderDt);
     }
 
     if (!document.hidden) {

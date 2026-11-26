@@ -396,17 +396,16 @@ export function createLabCompass(
   needleGroup.add(northHalf, southHalf, pivotCap);
   group.add(needleGroup);
 
-  // 5. Glass crystal dome (fast glossy clearcoat glass — avoids extra full-scene transmission pass)
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  // 5. Glass crystal dome (lightweight standard transparent glass for mobile GPU efficiency)
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.08,
-    metalness: 0.05,
+    roughness: 0.12,
+    metalness: 0.06,
     transparent: true,
-    opacity: 0.28,
-    clearcoat: 1.0,
+    opacity: 0.26,
     depthWrite: false,
   });
-  const crystal = new THREE.Mesh(new THREE.CircleGeometry(0.52, 24), glassMat);
+  const crystal = new THREE.Mesh(new THREE.CircleGeometry(0.52, isSoftwareGl ? 16 : 24), glassMat);
   crystal.rotation.x = -Math.PI / 2;
   crystal.position.y = 0.21;
   crystal.renderOrder = 4;
@@ -430,16 +429,21 @@ export function createLabCompass(
 }
 
 /**
- * Builds ~360 metallic 3D iron filing slivers rendered via a single InstancedMesh draw call.
+ * Builds metallic 3D iron filing slivers rendered via a single InstancedMesh draw call.
+ * Uses a lighter grid on mobile devices while scaling each grain slightly larger for identical visual density.
  */
-export function createIronFilingsSystem(): IronFilingsSystem {
-  const cols = 24;
-  const rows = 15;
+export function createIronFilingsSystem(isMobile = false): IronFilingsSystem {
+  const cols = isMobile ? 18 : 24;
+  const rows = isMobile ? 10 : 15;
   const count = cols * rows;
 
-  // Tapered elongated iron grain sliver (slightly larger for high visual clarity at half the draw overhead)
+  // Tapered elongated iron grain sliver
   const geo = new THREE.OctahedronGeometry(0.08, 0);
-  geo.scale(2.8, 0.4, 0.44);
+  if (isMobile) {
+    geo.scale(3.3, 0.44, 0.5);
+  } else {
+    geo.scale(2.8, 0.4, 0.44);
+  }
 
   const mat = new THREE.MeshStandardMaterial({
     color: 0x334155,

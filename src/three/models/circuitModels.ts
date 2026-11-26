@@ -6,7 +6,7 @@ export interface BulbUnitRig {
   root: THREE.Group;
   bulbAssembly: THREE.Group;
   filamentMat: THREE.MeshStandardMaterial;
-  glassMat: THREE.MeshPhysicalMaterial;
+  glassMat: THREE.MeshStandardMaterial;
   glowMesh: THREE.Mesh;
   pointLight: THREE.PointLight;
   hitProxy: THREE.Mesh;
@@ -395,7 +395,7 @@ function createBulbUnit(
   const filament = new THREE.Mesh(new THREE.TubeGeometry(filamentCurve, 36, 0.016, 6, false), filamentMat);
   bulbAssembly.add(filament);
 
-  // 4d. Blown pear-shaped glass dome (fast glossy clearcoat glass — avoids extra full-scene transmission passes)
+  // 4d. Blown pear-shaped glass dome (lightweight MeshStandardMaterial avoids expensive clearcoat dual-IBL shader on mobile)
   const glassPoints = [
     new THREE.Vector2(0.24, 0.34),
     new THREE.Vector2(0.28, 0.5),
@@ -405,19 +405,20 @@ function createBulbUnit(
     new THREE.Vector2(0.18, 1.3),
     new THREE.Vector2(0.0, 1.33),
   ];
-  const glassMat = new THREE.MeshPhysicalMaterial({
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: new THREE.Color(0xffd166),
     emissiveIntensity: 0,
-    roughness: 0.08,
-    metalness: 0.04,
+    roughness: 0.12,
+    metalness: 0.05,
     transparent: true,
-    opacity: 0.36,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    opacity: 0.34,
     depthWrite: false,
   });
-  const glassDome = new THREE.Mesh(new THREE.LatheGeometry(glassPoints, 18), glassMat);
+  const glassDome = new THREE.Mesh(
+    new THREE.LatheGeometry(glassPoints, isSoftwareGl ? 12 : 16),
+    glassMat,
+  );
   glassDome.renderOrder = 5;
   bulbAssembly.add(glassDome);
 
@@ -434,9 +435,10 @@ function createBulbUnit(
   glowMesh.renderOrder = 6;
   bulbAssembly.add(glowMesh);
 
-  // 4f. Local PointLight illuminating project board when lit
+  // 4f. Local PointLight illuminating project board when lit (skipped on mobile/softwareGL to save per-pixel lighting cost)
   const pointLight = new THREE.PointLight(0xffcb57, 0, 5.5, 2);
   pointLight.position.set(0, 0.98, 0);
+  pointLight.visible = !isSoftwareGl;
   bulbAssembly.add(pointLight);
 
   // Clickable proxy covering both socket & bulb
@@ -707,9 +709,9 @@ export function createCircuitProjectBoard(
   wiresGuideMesh.position.set(0.2, boardSurfaceY + 0.02, 0.2);
   root.add(wiresGuideMesh);
 
-  // 5. Glowing Electron Particles (InstancedMesh)
-  const electronCount = 64;
-  const electronGeo = new THREE.SphereGeometry(0.075, 8, 8);
+  // 5. Glowing Electron Particles (InstancedMesh — fewer instances on mobile for fast spline evaluation)
+  const electronCount = isSoftwareGl ? 36 : 56;
+  const electronGeo = new THREE.SphereGeometry(isSoftwareGl ? 0.085 : 0.075, 6, 6);
   const electronMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
   });
