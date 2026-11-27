@@ -560,7 +560,7 @@ export default function App() {
       : null;
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#1b2430]">
+    <main className="relative w-screen h-screen overflow-hidden bg-[#e2d4c2]">
       {/* Native audio elements for narration animation & interactive button voice-overs */}
       <audio ref={voiceAudioRef} onEnded={handleAudioEnded} className="hidden" />
       <audio ref={buttonAudioRef} className="hidden" />

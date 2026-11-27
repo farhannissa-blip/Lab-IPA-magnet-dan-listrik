@@ -219,32 +219,33 @@ export class LabSceneController {
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // 2. Scene, cozy indoor laboratory background & FogExp2, and RoomEnvironment IBL
+    // 2. Scene, warm bright indoor school physics laboratory background & soft FogExp2, and RoomEnvironment IBL
     this.scene = new THREE.Scene();
-    const bgHex = 0x1b2430;
+    const bgHex = 0xe2d4c2;
     this.scene.background = new THREE.Color(bgHex);
-    this.scene.fog = new THREE.FogExp2(bgHex, 0.025);
+    this.scene.fog = new THREE.FogExp2(bgHex, 0.0055);
 
     const pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.envRT = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.52;
+    this.scene.environmentIntensity = 0.72;
     pmremGenerator.dispose();
 
     // 3. Camera & OrbitControls
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-    this.camera.position.set(0, 7.6, 8.6);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 140);
+    this.camera.position.set(0, 8.2, 9.6);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.2, 0.2);
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.06;
+    this.controls.zoomSpeed = 1.2;
     this.controls.minDistance = 4.2;
-    this.controls.maxDistance = 18.5;
-    this.controls.maxPolarAngle = Math.PI * 0.45;
-    this.controls.minPolarAngle = 0.16;
+    this.controls.maxDistance = 44;
+    this.controls.maxPolarAngle = Math.PI * 0.47;
+    this.controls.minPolarAngle = 0.14;
     this.controls.addEventListener('start', () => {
       this.camTransitionActive = false;
       this.wakeRender(1.2);
@@ -253,12 +254,12 @@ export class LabSceneController {
       this.wakeRender(0.6);
     });
 
-    // 4. Cozy Indoor Science Laboratory Lighting Rig (warm pendant lamps + soft cool indoor fill)
-    const hemiLight = new THREE.HemisphereLight(0x8bb4e6, 0x3b2f24, 0.58);
+    // 4. Bright School Physics Laboratory Indoor Lighting Rig (daylight windows + overhead LED ceiling panels)
+    const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0x8a6d55, 1.15);
     this.scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffe7c2, 1.48);
-    keyLight.position.set(4.5, 10.5, 5.2);
+    const keyLight = new THREE.DirectionalLight(0xfff7e6, 1.55);
+    keyLight.position.set(-5.8, 10.5, 5.2);
     keyLight.castShadow = !lowPowerGpu;
     if (!lowPowerGpu) {
       keyLight.shadow.mapSize.set(512, 512);
@@ -274,8 +275,8 @@ export class LabSceneController {
     }
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7fb5e8, 0.45);
-    rimLight.position.set(-7.5, 5.5, -6.5);
+    const rimLight = new THREE.DirectionalLight(0xdceeff, 0.68);
+    rimLight.position.set(8.2, 6.5, -5.5);
     this.scene.add(rimLight);
 
     // 5. Procedural textures, indoor lab room architecture & shared workbench
@@ -416,7 +417,7 @@ export class LabSceneController {
   public setCameraPreset(preset: CameraPreset): void {
     if (this.activeTopic === 'magnet') {
       if (preset === 'top') {
-        this.setCameraGoal(0, 12.2, 2.0, 0, 0.1, 0);
+        this.setCameraGoal(0, 15.8, 2.2, 0, 0.1, 0);
       } else if (preset === 'closeup') {
         this.setCameraGoal(0, 5.4, 7.2, 0, 0.25, 0);
       } else {
@@ -424,7 +425,7 @@ export class LabSceneController {
       }
     } else {
       if (preset === 'top') {
-        this.setCameraGoal(0, 12.0, 1.8, 0, 0.35, 0);
+        this.setCameraGoal(0, 15.4, 2.0, 0, 0.35, 0);
       } else if (preset === 'closeup') {
         this.setCameraGoal(0.8, 5.8, 7.2, 0.3, 0.55, -0.15);
       } else {
